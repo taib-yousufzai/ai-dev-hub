@@ -16,9 +16,9 @@ const transitions: Record<TaskStatus, readonly TaskStatus[]> = {
   approved: ["executing"],
   rejected: [],
   executing: ["reviewing", "failed"],
-  reviewing: ["completed", "failed"],
+  reviewing: ["executing", "completed", "failed"],
   completed: [],
-  failed: [],
+  failed: ["submitted", "approved"],
 };
 
 export function canTransition(

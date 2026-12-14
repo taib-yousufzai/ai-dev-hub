@@ -47,5 +47,20 @@ export function initializeSchema(db: DatabaseSync): void {
       created_at TEXT NOT NULL,
       FOREIGN KEY (task_id) REFERENCES tasks(id)
     );
+
+    CREATE TABLE IF NOT EXISTS reviews (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      task_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      round INTEGER NOT NULL,
+      verdict TEXT NOT NULL CHECK (
+        verdict IN ('approved', 'changes_requested')
+      ),
+      summary TEXT NOT NULL,
+      feedback TEXT NOT NULL,
+      raw_output TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (task_id) REFERENCES tasks(id)
+    );
   `);
 }

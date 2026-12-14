@@ -123,6 +123,109 @@ export class TaskRepository {
       updatedAt: row.updated_at,
     };
   }
+
+  findAll(options?: { status?: TaskStatus; limit?: number }): Task[] {
+    const conditions: string[] = [];
+    const params: Array<string | number> = [];
+
+    if (options?.status) {
+      conditions.push("tasks.status = ?");
+      params.push(options.status);
+    }
+
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+    const limit = options?.limit ? `LIMIT ${Number(options.limit)}` : "";
+
+    const rows = this.db.prepare(`
+      SELECT
+        tasks.*,
+        approvals.decision AS approval_decision,
+        approvals.decided_at AS approval_decided_at
+      FROM tasks
+      LEFT JOIN approvals ON approvals.task_id = tasks.id
+      ${where}
+      ORDER BY tasks.updated_at DESC
+      ${limit}
+    `).all(...params) as unknown as Array<
+      TaskRow & {
+        approval_decision: "approved" | "rejected" | null;
+        approval_decided_at: string | null;
+      }
+    >;
+
+    return rows.map((row) => ({
+      id: row.id,
+      prompt: row.prompt,
+      workspace: row.workspace,
+      status: row.status,
+      plan: row.plan,
+      approval: row.approval_decision && row.approval_decided_at
+        ? {
+          decision: row.approval_decision,
+          decidedAt: row.approval_decided_at,
+        }
+        : null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+  }
+
+  retry(id: string): TaskStatus {
+    this.db.exec("BEGIN IMMEDIATE");
+
+    try {
+      const row = this.db.prepare(`
+        SELECT
+          tasks.status,
+          tasks.plan,
+          tasks.plan_hash,
+          approvals.decision,
+          approvals.plan_hash AS approved_plan_hash
+        FROM tasks
+        LEFT JOIN approvals ON approvals.task_id = tasks.id
+        WHERE tasks.id = ?
+      `).get(id) as {
+        status: TaskStatus;
+        plan: string | null;
+        plan_hash: string | null;
+        decision: string | null;
+        approved_plan_hash: string | null;
+      } | undefined;
+
+      if (!row) {
+        throw new Error(`Task not found: ${id}`);
+      }
+
+      if (row.status !== "failed") {
+        throw new Error(
+          `Only failed tasks can be retried. Current status: ${row.status}`,
+        );
+      }
+
+      const hasValidApproval =
+        row.decision === "approved" &&
+        Boolean(row.plan) &&
+        Boolean(row.plan_hash) &&
+        row.plan_hash === row.approved_plan_hash &&
+        calculatePlanHash(row.plan!) === row.plan_hash;
+
+      const nextStatus: TaskStatus = hasValidApproval ? "approved" : "submitted";
+      transitionTask(row.status, nextStatus);
+
+      this.db.prepare(`
+        UPDATE tasks
+        SET status = ?,
+            updated_at = ?
+        WHERE id = ? AND status = 'failed'
+      `).run(nextStatus, new Date().toISOString(), id);
+
+      this.db.exec("COMMIT");
+      return nextStatus;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
   claimExecution(id: string): void {
     this.db.exec("BEGIN IMMEDIATE");
 

@@ -4,6 +4,7 @@ import type { TaskRepository } from "../database/task-repository.js";
 import type { ExecutionRepository } from "../database/execution-repository.js";
 import type { ProviderRegistry } from "../core/provider-registry.js";
 import type { AgentResult } from "../providers/types.js";
+import type { ObsidianMemory } from "../memory/obsidian-memory.js";
 
 export class WorkflowOrchestrator {
   constructor(
@@ -11,6 +12,7 @@ export class WorkflowOrchestrator {
     private readonly executions: ExecutionRepository,
     private readonly providers: ProviderRegistry,
     private readonly planningProvider = "codex",
+    private readonly memory?: ObsidianMemory,
   ) {}
 
   async planTask(prompt: string, workspace: string): Promise<Task> {
@@ -24,6 +26,11 @@ export class WorkflowOrchestrator {
     const provider = this.providers.get(this.planningProvider);
     const start = Date.now();
 
+    const projectMemory = this.memory?.readProjectMemory(task.workspace);
+    const memorySection = projectMemory
+      ? `\nPROJECT MEMORY (from Obsidian):\n${projectMemory}\n`
+      : "";
+
     // 3. Ask the provider to produce a read-only implementation plan.
     const planningPrompt = `
 You are the planning agent for AI Dev Hub.
@@ -32,7 +39,7 @@ Your task is to inspect the project and produce an implementation plan.
 
 USER TASK:
 ${task.prompt}
-
+${memorySection}
 REQUIREMENTS:
 - Inspect the existing project before proposing changes.
 - Do not modify, create, or delete files.
@@ -92,6 +99,8 @@ REQUIREMENTS:
     if (!updatedTask) {
       throw new Error("Task disappeared after planning.");
     }
+
+    this.memory?.syncTask(updatedTask);
 
     return updatedTask;
   }

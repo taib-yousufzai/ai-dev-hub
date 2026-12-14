@@ -13,13 +13,16 @@ export class AntigravityProvider implements AgentProvider {
 
     private readonly executable: string;
     private readonly mode: AntigravityMode;
+    private readonly model: string;
 
     constructor(
         executable = process.env.AGY_BIN ?? "agy",
         mode: AntigravityMode = "plan",
+        model = process.env.AGY_MODEL ?? "gemini-4-hydrogen-low",
     ) {
         this.executable = executable;
         this.mode = mode;
+        this.model = model;
     }
 
     async checkAvailability(): Promise<boolean> {
@@ -41,12 +44,17 @@ export class AntigravityProvider implements AgentProvider {
 
         return new Promise((resolve) => {
             const args = [
+                "--model",
+                this.model,
                 "--prompt",
                 prompt,
                 "--output-format",
                 "text",
                 "--mode",
                 this.mode,
+                ...(this.mode === "accept-edits"
+                    ? ["--dangerously-skip-permissions"]
+                    : []),
                 "--project",
                 context.workspace,
             ];
@@ -71,15 +79,21 @@ export class AntigravityProvider implements AgentProvider {
                 clearTimeout(timeout);
                 if (forceKill) clearTimeout(forceKill);
 
+                const hasOutput = output.trim().length > 0;
+                const success = exitCode === 0 && !timedOut && hasOutput;
+                const errorMessage = timedOut
+                    ? "Antigravity execution timed out."
+                    : error
+                        ? error
+                        : !hasOutput && exitCode === 0
+                            ? "Antigravity produced no output."
+                            : undefined;
+
                 resolve({
                     provider: this.name,
-                    success: exitCode === 0 && !timedOut,
+                    success,
                     output,
-                    ...(timedOut
-                        ? { error: "Antigravity execution timed out." }
-                        : error
-                            ? { error }
-                            : {}),
+                    ...(errorMessage ? { error: errorMessage } : {}),
                     exitCode,
                     durationMs: Date.now() - start,
                 });
