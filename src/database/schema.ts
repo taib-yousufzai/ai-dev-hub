@@ -12,6 +12,16 @@ export function initializeSchema(db: DatabaseSync): void {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+    
+    CREATE TABLE IF NOT EXISTS task_workspaces (
+    task_id TEXT PRIMARY KEY,
+    worktree_path TEXT NOT NULL,
+    branch_name TEXT NOT NULL UNIQUE,
+    base_commit TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    cleaned_at TEXT,
+    FOREIGN KEY (task_id) REFERENCES tasks(id)
+    );
 
     CREATE TABLE IF NOT EXISTS approvals (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
